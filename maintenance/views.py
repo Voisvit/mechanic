@@ -127,6 +127,20 @@ def get_next_month_period(year, month):
     return year, month + 1
 
 
+YEARLY_REPAIR_PRIORITY = ("КР", "СР", "ПР")
+
+
+def get_yearly_cell_code(month_plans):
+    """Одне позначення для клітинки річного графіка: ремонт за пріоритетом КР > СР > ПР, інакше «ТО»."""
+    codes = {plan.maintenance_type.code for plan in month_plans}
+    for code in YEARLY_REPAIR_PRIORITY:
+        if code in codes:
+            return code
+    if any(code.startswith("ТО") for code in codes):
+        return "ТО"
+    return ", ".join(sorted(codes))
+
+
 def get_effective_plan_status(plan, today):
     if plan.status == MaintenancePlan.Status.DONE:
         return MaintenancePlan.Status.DONE
@@ -1573,7 +1587,7 @@ def yearly_schedule(request):
         months = []
         for month_number, month_label in month_choices_uk:
             month_plans = plans_by_machine_month.get((machine.id, month_number), [])
-            codes = ", ".join(plan.maintenance_type.code for plan in month_plans)
+            codes = get_yearly_cell_code(month_plans)
             effective_statuses = [get_effective_plan_status(plan, today) for plan in month_plans]
             status_class = ""
             if any(status == MaintenancePlan.Status.OVERDUE for status in effective_statuses):
@@ -1644,7 +1658,7 @@ def yearly_schedule_print(request):
         months = []
         for month_number, month_label in month_choices_uk:
             month_plans = plans_by_machine_month.get((machine.id, month_number), [])
-            codes = ", ".join(plan.maintenance_type.code for plan in month_plans)
+            codes = get_yearly_cell_code(month_plans)
             effective_statuses = [get_effective_plan_status(plan, today) for plan in month_plans]
             status_class = ""
             if any(status == MaintenancePlan.Status.OVERDUE for status in effective_statuses):

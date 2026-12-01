@@ -122,6 +122,27 @@
         width: 190px;
         text-align: left !important;
     }
+
+    /* На екрані шапка таблиці закріплена під час прокручування. */
+    @media screen {
+        .yearly-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            box-shadow: inset 0 -1px 0 #444, inset 0 1px 0 #444;
+        }
+    }
+
+    /* На папері шапка повторюється на кожному аркуші, рядки не розриваються. */
+    @media print {
+        .yearly-table thead {
+            display: table-header-group;
+        }
+
+        .yearly-table tr {
+            break-inside: avoid;
+        }
+    }
 </style>
 {% endblock %}
 
