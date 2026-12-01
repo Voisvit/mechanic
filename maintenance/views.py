@@ -1592,6 +1592,141 @@ def monthly_schedule_transfer(request):
     )
 
 
+UNPLANNED_EVENT_TYPE_CODE = "Ремонт"
+UNPLANNED_MAX_MONTHS = 24
+
+
+def get_unplanned_period(request, today):
+    """Період позапланових подій з GET: дати від/до або місяць і рік; за замовчуванням поточний місяць."""
+    month_start = today.replace(day=1)
+    period = {
+        "date_from": month_start,
+        "date_to": date(today.year, today.month, calendar.monthrange(today.year, today.month)[1]),
+        "error": "",
+    }
+    date_from_raw = request.GET.get("date_from", "").strip()
+    date_to_raw = request.GET.get("date_to", "").strip()
+    month_raw = request.GET.get("month", "").strip()
+    year_raw = request.GET.get("year", "").strip()
+
+    try:
+        if date_from_raw or date_to_raw:
+            date_from = date.fromisoformat(date_from_raw)
+            date_to = date.fromisoformat(date_to_raw)
+        elif month_raw and year_raw:
+            year, month = int(year_raw), int(month_raw)
+            date_from = date(year, month, 1)
+            date_to = date(year, month, calendar.monthrange(year, month)[1])
+        else:
+            return period
+    except ValueError:
+        period["error"] = "Некоректна дата. Показано поточний місяць."
+        return period
+
+    months_count = (date_to.year - date_from.year) * 12 + date_to.month - date_from.month + 1
+    if date_from > date_to:
+        period["error"] = "«Дата від» не може бути пізнішою за «Дата до». Показано поточний місяць."
+    elif months_count > UNPLANNED_MAX_MONTHS:
+        period["error"] = f"Період не може перевищувати {UNPLANNED_MAX_MONTHS} місяці. Показано поточний місяць."
+    else:
+        period["date_from"] = date_from
+        period["date_to"] = date_to
+    return period
+
+
+def get_unplanned_level_class(count):
+    if not count:
+        return ""
+    return f"unplanned-level-{min(count, 3)}"
+
+
+def build_unplanned_events_context(request):
+    today = timezone.localdate()
+    period = get_unplanned_period(request, today)
+    date_from, date_to = period["date_from"], period["date_to"]
+    show_all = request.GET.get("all") == "1"
+    daily_mode = (date_from.year, date_from.month) == (date_to.year, date_to.month)
+
+    if daily_mode:
+        columns = [
+            {"key": day, "label": str(day), "sublabel": ""}
+            for day in range(date_from.day, date_to.day + 1)
+        ]
+    else:
+        columns = []
+        year, month = date_from.year, date_from.month
+        while (year, month) <= (date_to.year, date_to.month):
+            columns.append({"key": (year, month), "label": get_month_label_uk(month), "sublabel": str(year)})
+            year, month = get_next_month_period(year, month)
+
+    counts = {}
+    for machine_id, performed_date in MaintenanceLog.objects.filter(
+        maintenance_type__code=UNPLANNED_EVENT_TYPE_CODE,
+        performed_date__range=(date_from, date_to),
+    ).values_list("machine_id", "performed_date"):
+        key = performed_date.day if daily_mode else (performed_date.year, performed_date.month)
+        counts[(machine_id, key)] = counts.get((machine_id, key), 0) + 1
+
+    machine_ids_with_events = {machine_id for machine_id, _ in counts}
+    machines = Machine.objects.filter(pk__in=machine_ids_with_events)
+    if show_all:
+        machines = Machine.objects.filter(Q(is_active=True) | Q(pk__in=machine_ids_with_events))
+    machines = machines.order_by("name", "inventory_number")
+
+    return_url = request.get_full_path()
+    rows = []
+    column_totals = [0] * len(columns)
+    for index, machine in enumerate(machines, start=1):
+        detail_url = reverse("machine_detail", kwargs={"pk": machine.pk}) + "?" + urlencode({"next": return_url})
+        cells = []
+        for position, column in enumerate(columns):
+            count = counts.get((machine.pk, column["key"]), 0)
+            column_totals[position] += count
+            cells.append({"count": count, "level_class": get_unplanned_level_class(count)})
+        rows.append(
+            {
+                "index": index,
+                "machine": machine,
+                "detail_url": detail_url,
+                "cells": cells,
+                "total": sum(cell["count"] for cell in cells),
+            }
+        )
+
+    return {
+        "period": period,
+        "period_label": f"{date_from:%d.%m.%Y} — {date_to:%d.%m.%Y}",
+        "daily_mode": daily_mode,
+        "show_all": show_all,
+        "columns": columns,
+        "rows": rows,
+        "column_totals": column_totals,
+        "events_total": sum(column_totals),
+        "month_choices": get_month_choices_uk(),
+        "year_choices": get_year_choices(today.year),
+        "selected_month": date_from.month,
+        "selected_year": date_from.year,
+        "query_string": request.GET.urlencode(),
+    }
+
+
+def unplanned_events(request):
+    return render(
+        request,
+        "unplanned_events.html",
+        build_context("Позапланові події", **build_unplanned_events_context(request)),
+    )
+
+
+def unplanned_events_print(request):
+    context = build_unplanned_events_context(request)
+    return render(
+        request,
+        "print_unplanned_events.html",
+        build_print_context(f"Позапланові події за {context['period_label']}", **context),
+    )
+
+
 def yearly_schedule(request):
     today = timezone.localdate()
     selected_year = request.GET.get("year", str(today.year))

@@ -30,6 +30,7 @@
                 <ul class="navbar-nav ms-auto mb-2 mb-lg-0">
                     <li class="nav-item"><a class="nav-link" href="{% url 'home' %}">Головна</a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'equipment' %}">Обладнання</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'unplanned_events' %}">Позапланові події</a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'archive_index' %}">Архів</a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'parts' %}">Запчастини</a></li>
                     {% if can_view_parts_usage_report %}

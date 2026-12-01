@@ -1,0 +1,98 @@
+{% extends "print_layout.html" %}
+
+{% block extra_print_styles %}
+<style>
+    @page {
+        size: A4 landscape;
+        margin: 10mm 12mm;
+    }
+
+    .unplanned-print-table {
+        font-size: 11px;
+    }
+
+    .unplanned-print-table th,
+    .unplanned-print-table td {
+        text-align: center;
+        padding: 3px 4px;
+    }
+
+    .unplanned-print-table .machine-col {
+        text-align: left;
+        width: 200px;
+    }
+
+    .unplanned-level-1 { background: #ffe0b2; }
+    .unplanned-level-2 { background: #ffab70; }
+    .unplanned-level-3 { background: #e8590c; color: #fff; }
+
+    @media print {
+        .unplanned-print-table thead {
+            display: table-header-group;
+        }
+
+        .unplanned-print-table tr {
+            break-inside: avoid;
+        }
+
+        .unplanned-print-table td {
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block print_content %}
+<table class="print-table unplanned-print-table">
+    <thead>
+        <tr>
+            <th>№</th>
+            <th class="machine-col">Найменування обладнання</th>
+            {% for column in columns %}
+            <th>{{ column.label }}{% if column.sublabel %}<br>{{ column.sublabel }}{% endif %}</th>
+            {% endfor %}
+            <th>Всього</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+        <tr>
+            <td>{{ row.index }}</td>
+            <td class="machine-col">{{ row.machine.name }}</td>
+            {% for cell in row.cells %}
+            <td class="{{ cell.level_class }}">{{ cell.count|default:"" }}</td>
+            {% endfor %}
+            <td><strong>{{ row.total|default:"" }}</strong></td>
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="{{ columns|length|add:3 }}">За вибраний період позапланових подій немає.</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+    {% if rows %}
+    <tfoot>
+        <tr>
+            <td></td>
+            <td class="machine-col"><strong>Всього подій</strong></td>
+            {% for total in column_totals %}
+            <td><strong>{{ total|default:"" }}</strong></td>
+            {% endfor %}
+            <td><strong>{{ events_total }}</strong></td>
+        </tr>
+    </tfoot>
+    {% endif %}
+</table>
+<p>Позапланові події — записи з видом робіт «Ремонт». Число в клітинці — кількість подій.</p>
+{% endblock %}
+
+{% block print_signatures %}
+<section class="signature-block">
+    <div class="signature-row">
+        <span>Механік</span>
+        <span class="signature-line"></span>
+        <span>Підпис</span>
+    </div>
+</section>
+{% endblock %}

@@ -5,9 +5,13 @@
 {% block content %}
 <style>
     .yearly-table-wrapper {
-        max-height: calc(100vh - 260px);
+        height: calc(100vh - 360px);
         min-height: 160px;
-        overflow: auto;
+        max-height: 720px;
+        max-width: 100%;
+        overflow-x: scroll;
+        overflow-y: scroll;
+        scrollbar-gutter: stable;
     }
 
     .yearly-schedule-table {
