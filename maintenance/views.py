@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.db import transaction
-from django.db.models import Prefetch, Q, Sum
+from django.db.models import Max, Prefetch, Q, Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -17,6 +17,7 @@ from django.views.decorators.http import require_POST
 from .forms import (
     MachineForm,
     MachinePartForm,
+    MachineRepairDatesFormSet,
     MachineSpecForm,
     MaintenanceLogForm,
     MaintenanceLogPartUsageFormSet,
@@ -139,6 +140,40 @@ def get_yearly_cell_code(month_plans):
     if any(code.startswith("ТО") for code in codes):
         return "ТО"
     return ", ".join(sorted(codes))
+
+
+# Вид ремонту → поле машини з датою, внесеною вручну.
+LAST_REPAIR_FIELDS = (
+    ("КР", "last_capital_repair"),
+    ("СР", "last_medium_repair"),
+    ("ПР", "last_current_repair"),
+)
+
+
+def get_logged_repair_dates(machine_ids):
+    """Дата останнього КР / СР / ПР за журналом: {(machine_id, code): date}."""
+    rows = (
+        MaintenanceLog.objects.filter(
+            machine_id__in=machine_ids,
+            maintenance_type__code__in=[code for code, _ in LAST_REPAIR_FIELDS],
+        )
+        .values("machine_id", "maintenance_type__code")
+        .annotate(last_date=Max("performed_date"))
+    )
+    return {(row["machine_id"], row["maintenance_type__code"]): row["last_date"] for row in rows}
+
+
+def get_last_repair_dates(machine, logged_dates):
+    """Для КР, СР, ПР — пізніша з дат: внесеної вручну або останньої за журналом."""
+    last_dates = []
+    for code, field_name in LAST_REPAIR_FIELDS:
+        candidates = [
+            value
+            for value in (getattr(machine, field_name), logged_dates.get((machine.id, code)))
+            if value
+        ]
+        last_dates.append(max(candidates) if candidates else None)
+    return last_dates
 
 
 def get_effective_plan_status(plan, today):
@@ -1567,6 +1602,7 @@ def yearly_schedule(request):
         year = today.year
 
     machines = list(Machine.objects.filter(is_active=True).order_by("name", "inventory_number"))
+    logged_dates = get_logged_repair_dates([machine.pk for machine in machines])
     plans = (
         MaintenancePlan.objects.filter(
             machine__is_active=True,
@@ -1614,6 +1650,7 @@ def yearly_schedule(request):
             {
                 "index": index,
                 "machine": machine,
+                "last_repairs": get_last_repair_dates(machine, logged_dates),
                 "months": months,
             }
         )
@@ -1631,6 +1668,51 @@ def yearly_schedule(request):
     )
 
 
+def machine_repair_dates_edit(request):
+    today = timezone.localdate()
+    try:
+        year = int(request.GET.get("year") or request.POST.get("year") or today.year)
+    except ValueError:
+        year = today.year
+    yearly_url = reverse("yearly_schedule") + f"?year={year}"
+
+    queryset = Machine.objects.filter(is_active=True).order_by("name", "inventory_number")
+    if request.method == "POST":
+        formset = MachineRepairDatesFormSet(request.POST, queryset=queryset, prefix="repairs")
+        if formset.is_valid():
+            with transaction.atomic():
+                saved = formset.save()
+            messages.success(request, f"Дати ремонтів збережено (змінено машин: {len(saved)}).")
+            return redirect(yearly_url)
+    else:
+        formset = MachineRepairDatesFormSet(queryset=queryset, prefix="repairs")
+
+    logged_dates = get_logged_repair_dates([form.instance.pk for form in formset])
+    rows = [
+        {
+            "index": index,
+            "form": form,
+            "cells": [
+                (form[field_name], logged_dates.get((form.instance.pk, code)))
+                for code, field_name in LAST_REPAIR_FIELDS
+            ],
+        }
+        for index, form in enumerate(formset, start=1)
+    ]
+
+    return render(
+        request,
+        "machine_repair_dates_form.html",
+        build_context(
+            "Дати останніх ремонтів",
+            formset=formset,
+            rows=rows,
+            selected_year=year,
+            back_url=yearly_url,
+        ),
+    )
+
+
 def yearly_schedule_print(request):
     today = timezone.localdate()
     selected_year = request.GET.get("year", str(today.year))
@@ -1641,6 +1723,7 @@ def yearly_schedule_print(request):
         year = today.year
 
     machines = list(Machine.objects.filter(is_active=True).order_by("name", "inventory_number"))
+    logged_dates = get_logged_repair_dates([machine.pk for machine in machines])
     plans = (
         MaintenancePlan.objects.filter(machine__is_active=True, planned_date__year=year)
         .exclude(status=MaintenancePlan.Status.CANCELLED)
@@ -1675,7 +1758,14 @@ def yearly_schedule_print(request):
                 }
             )
 
-        yearly_rows.append({"index": index, "machine": machine, "months": months})
+        yearly_rows.append(
+            {
+                "index": index,
+                "machine": machine,
+                "last_repairs": get_last_repair_dates(machine, logged_dates),
+                "months": months,
+            }
+        )
 
     return render(
         request,

@@ -59,6 +59,11 @@
         min-width: 110px;
     }
 
+    .yearly-repair-cell {
+        min-width: 96px;
+        text-align: center;
+    }
+
     .yearly-month-link {
         display: block;
         color: inherit;
@@ -95,6 +100,9 @@
         </form>
         <a href="{% url 'yearly_schedule_print' %}?year={{ selected_year }}" class="btn btn-outline-dark" target="_blank">Друк</a>
         <a href="{% url 'schedule' %}?year={{ selected_year }}&month=1" class="btn btn-outline-secondary">Місячний графік</a>
+        {% if can_edit %}
+        <a href="{% url 'machine_repair_dates_edit' %}?year={{ selected_year }}" class="btn btn-outline-primary">Редагувати дати ремонтів</a>
+        {% endif %}
     </div>
 </div>
 
@@ -106,6 +114,9 @@
                     <tr>
                         <th class="yearly-col-index">№</th>
                         <th class="yearly-col-machine">Найменування обладнання</th>
+                        <th class="yearly-repair-cell" title="Дата останнього капітального ремонту">Останній КР</th>
+                        <th class="yearly-repair-cell" title="Дата останнього середнього ремонту">Останній СР</th>
+                        <th class="yearly-repair-cell" title="Дата останнього поточного ремонту">Останній ПР</th>
                         {% for month_number, month_label in month_choices_uk %}
                         <th class="yearly-month-cell">{{ month_label }}</th>
                         {% endfor %}
@@ -120,6 +131,9 @@
                                 {{ row.machine.name }}
                             </a>
                         </td>
+                        {% for repair_date in row.last_repairs %}
+                        <td class="yearly-repair-cell">{{ repair_date|date:"m.Y" }}</td>
+                        {% endfor %}
                         {% for month in row.months %}
                         <td
                             class="{{ month.status_class }}"
@@ -135,7 +149,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="14" class="text-center py-4 text-secondary">Активне обладнання відсутнє.</td>
+                        <td colspan="17" class="text-center py-4 text-secondary">Активне обладнання відсутнє.</td>
                     </tr>
                     {% endfor %}
                 </tbody>

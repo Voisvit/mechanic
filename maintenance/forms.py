@@ -1,3 +1,6 @@
+import re
+from datetime import date
+
 from django import forms
 from django.db.models import Q
 from django.forms import BaseFormSet, BaseInlineFormSet, formset_factory, inlineformset_factory
@@ -47,6 +50,35 @@ def ensure_repair_maintenance_type():
         pass
 
 
+class MonthYearField(forms.CharField):
+    """Місяць і рік у форматі ММ.РРРР; у базі зберігається перше число місяця."""
+
+    error_message = "Вкажіть місяць і рік у форматі ММ.РРРР, наприклад 08.2022."
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("required", False)
+        kwargs.setdefault("help_text", "Формат ММ.РРРР, наприклад 08.2022")
+        super().__init__(*args, **kwargs)
+        self.widget.attrs.update({"placeholder": "ММ.РРРР", "maxlength": "7"})
+
+    def prepare_value(self, value):
+        if isinstance(value, date):
+            return value.strftime("%m.%Y")
+        return value
+
+    def to_python(self, value):
+        value = super().to_python(value)
+        if not value:
+            return None
+        match = re.fullmatch(r"(\d{1,2})\.(\d{4})", value)
+        if not match:
+            raise forms.ValidationError(self.error_message)
+        month, year = int(match.group(1)), int(match.group(2))
+        if not 1 <= month <= 12 or not 1950 <= year <= 2100:
+            raise forms.ValidationError(self.error_message)
+        return date(year, month, 1)
+
+
 class BootstrapMixin:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -80,6 +112,10 @@ class PartsUsageReportForm(BootstrapMixin, forms.Form):
 
 
 class MachineForm(BootstrapMixin, forms.ModelForm):
+    last_capital_repair = MonthYearField(label="Останній капітальний ремонт")
+    last_medium_repair = MonthYearField(label="Останній середній ремонт")
+    last_current_repair = MonthYearField(label="Останній поточний ремонт")
+
     class Meta:
         model = Machine
         fields = [
@@ -90,12 +126,33 @@ class MachineForm(BootstrapMixin, forms.ModelForm):
             "location",
             "length",
             "height",
+            "last_capital_repair",
+            "last_medium_repair",
+            "last_current_repair",
             "description",
             "is_active",
         ]
         widgets = {
             "description": forms.Textarea(attrs={"rows": 4}),
         }
+
+
+class MachineRepairDatesForm(BootstrapMixin, forms.ModelForm):
+    last_capital_repair = MonthYearField(label="Кап. ремонт", help_text="")
+    last_medium_repair = MonthYearField(label="Середній ремонт", help_text="")
+    last_current_repair = MonthYearField(label="Поточний ремонт", help_text="")
+
+    class Meta:
+        model = Machine
+        fields = ["last_capital_repair", "last_medium_repair", "last_current_repair"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs["class"] += " form-control-sm repair-date-input"
+
+
+MachineRepairDatesFormSet = forms.modelformset_factory(Machine, form=MachineRepairDatesForm, extra=0)
 
 
 class MachineSpecForm(BootstrapMixin, forms.ModelForm):

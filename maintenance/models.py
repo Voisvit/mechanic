@@ -30,6 +30,10 @@ class Machine(ActiveModelMixin):
     length = models.DecimalField("Довжина", max_digits=10, decimal_places=2, null=True, blank=True)
     height = models.DecimalField("Висота", max_digits=10, decimal_places=2, null=True, blank=True)
     description = models.TextField("Опис", blank=True)
+    # Дати останніх ремонтів, внесені вручну (до ведення журналу); зберігається перше число місяця.
+    last_capital_repair = models.DateField("Останній капітальний ремонт", null=True, blank=True)
+    last_medium_repair = models.DateField("Останній середній ремонт", null=True, blank=True)
+    last_current_repair = models.DateField("Останній поточний ремонт", null=True, blank=True)
 
     class Meta:
         verbose_name = "Обладнання"

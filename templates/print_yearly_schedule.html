@@ -123,13 +123,16 @@
         text-align: left !important;
     }
 
-    /* На екрані шапка таблиці закріплена під час прокручування. */
+    .repair-col {
+        width: 52px;
+    }
+
+    /* На екрані шапка таблиці (обидва рядки) закріплена під час прокручування. */
     @media screen {
-        .yearly-table thead th {
+        .yearly-table thead {
             position: sticky;
             top: 0;
             z-index: 2;
-            box-shadow: inset 0 -1px 0 #444, inset 0 1px 0 #444;
         }
     }
 
@@ -171,13 +174,29 @@
 
 {% block print_content %}
 <table class="print-table yearly-table">
+    <colgroup>
+        <col style="width: 28px;">
+        <col class="machine-col">
+        <col class="repair-col">
+        <col class="repair-col">
+        <col class="repair-col">
+        {% for month_number, month_label in month_choices_uk %}
+        <col>
+        {% endfor %}
+    </colgroup>
     <thead>
         <tr>
-            <th>№</th>
-            <th class="machine-col">Найменування обладнання</th>
+            <th rowspan="2">№</th>
+            <th rowspan="2" class="machine-col">Найменування обладнання</th>
+            <th colspan="3">Дата останнього ремонту</th>
             {% for month_number, month_label in month_choices_uk %}
-            <th>{{ month_label }}</th>
+            <th rowspan="2">{{ month_label }}</th>
             {% endfor %}
+        </tr>
+        <tr>
+            <th>Кап. ремонт</th>
+            <th>Середній ремонт</th>
+            <th>Поточний ремонт</th>
         </tr>
     </thead>
     <tbody>
@@ -185,6 +204,9 @@
         <tr>
             <td>{{ row.index }}</td>
             <td class="machine-col">{{ row.machine.name }}</td>
+            {% for repair_date in row.last_repairs %}
+            <td>{{ repair_date|date:"m.Y" }}</td>
+            {% endfor %}
             {% for month in row.months %}
             <td class="{{ month.status_class }}">{{ month.codes }}</td>
             {% endfor %}
