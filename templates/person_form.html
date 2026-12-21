@@ -20,14 +20,21 @@
                     <div class="row g-3">
                         {% for field in form %}
                         <div class="{% if field.name == 'is_active' %}col-12{% else %}col-12{% endif %}">
-                            {% if field.name == 'is_active' %}
+                            {% if field.widget_type == 'checkbox' %}
                             <div class="form-check mt-2">
                                 {{ field }}
                                 <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
                             </div>
                             {% else %}
                             <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
                             {{ field }}
+                            {% if field.name == 'position' %}
+                            <datalist id="person-position-options">
+                                {% for position in position_options %}<option value="{{ position }}">{% endfor %}
+                            </datalist>
+                            <div class="form-text">Впишіть посаду або виберіть із уже введених.</div>
+                            {% endif %}
                             {% endif %}
                             {% for error in field.errors %}
                             <div class="text-danger small mt-1">{{ error }}</div>

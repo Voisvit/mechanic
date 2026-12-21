@@ -38,6 +38,28 @@
                     {% if selected_plan %}<input type="hidden" name="selected_plan_id" value="{{ selected_plan.pk }}">{% endif %}
                     <div class="row g-3">
                         {% for field in form %}
+                        {% if field.name == 'executors' %}
+                        <div class="col-md-6">
+                            <label class="form-label">Виконавці</label>
+                            <div id="executor-rows" class="d-flex flex-column gap-2">
+                                {% for value in form.executor_rows %}
+                                <div class="input-group executor-row">
+                                    <select name="executors" class="form-select" aria-label="Виконавець">
+                                        <option value="">Оберіть виконавця</option>
+                                        {% for choice_value, choice_label in form.executor_choices %}
+                                        <option value="{{ choice_value }}" {% if choice_value == value %}selected{% endif %}>{{ choice_label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                    <button type="button" class="btn btn-outline-danger executor-remove" title="Прибрати виконавця">×</button>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            <button type="button" class="btn btn-outline-primary btn-sm mt-2" id="add-executor-row">Додати виконавця</button>
+                            {% for error in field.errors %}
+                            <div class="text-danger small mt-1">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
                         <div class="{% if field.name == 'work_description' %}col-12{% else %}col-md-6{% endif %}">
                             <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
                             {{ field }}
@@ -45,6 +67,7 @@
                             <div class="text-danger small mt-1">{{ error }}</div>
                             {% endfor %}
                         </div>
+                        {% endif %}
                         {% endfor %}
                     </div>
 
@@ -146,6 +169,34 @@
 </div>
 
 <script>
+    (function () {
+        const rows = document.getElementById("executor-rows");
+        const addButton = document.getElementById("add-executor-row");
+        if (!rows || !addButton) {
+            return;
+        }
+        function refreshRemoveButtons() {
+            const buttons = rows.querySelectorAll(".executor-remove");
+            buttons.forEach(function (button) { button.disabled = buttons.length === 1; });
+        }
+        addButton.addEventListener("click", function () {
+            const row = rows.querySelector(".executor-row").cloneNode(true);
+            row.querySelector("select").value = "";
+            rows.appendChild(row);
+            refreshRemoveButtons();
+            row.querySelector("select").focus();
+        });
+        rows.addEventListener("click", function (event) {
+            const button = event.target.closest(".executor-remove");
+            if (!button || rows.querySelectorAll(".executor-row").length === 1) {
+                return;
+            }
+            button.closest(".executor-row").remove();
+            refreshRemoveButtons();
+        });
+        refreshRemoveButtons();
+    })();
+
     (function () {
         const addButton = document.getElementById("add-usage-row");
         const formsetContainer = document.getElementById("usage-formset");

@@ -47,19 +47,12 @@ class Machine(ActiveModelMixin):
 
 
 class Person(ActiveModelMixin):
-    class Position(models.TextChoices):
-        CHIEF_ENGINEER = "chief_engineer", "головний інженер"
-        PREPARATION_SECTION_HEAD = "preparation_section_head", "начальник підготовчої дільниці"
-        MECHANIC = "mechanic", "механік"
-        LOCKSMITH = "locksmith", "слюсар"
-        OTHER = "other", "інше"
-
     full_name = models.CharField("ПІБ", max_length=255)
-    position = models.CharField(
-        "Посада",
-        max_length=50,
-        choices=Position.choices,
-        blank=True,
+    position = models.CharField("Посада", max_length=255, blank=True)
+    exclude_from_stats = models.BooleanField(
+        "Не враховувати в статистиці",
+        default=False,
+        help_text="Для підрядників, служб і груп — записів, які не є конкретними працівниками.",
     )
 
     class Meta:
@@ -213,12 +206,11 @@ class MaintenanceLog(models.Model):
         related_name="responsible_maintenance_logs",
         limit_choices_to={"is_active": True},
     )
-    executor = models.ForeignKey(
+    executors = models.ManyToManyField(
         Person,
-        verbose_name="Виконавець",
-        on_delete=models.PROTECT,
+        verbose_name="Виконавці",
+        through="MaintenanceLogExecutor",
         related_name="executed_maintenance_logs",
-        limit_choices_to={"is_active": True},
     )
     related_plan = models.ForeignKey(
         MaintenancePlan,
@@ -237,6 +229,31 @@ class MaintenanceLog(models.Model):
 
     def __str__(self):
         return f"{self.machine} - {self.maintenance_type} ({self.performed_date})"
+
+
+class MaintenanceLogExecutor(models.Model):
+    """Виконавець запису журналу (у записі може бути кілька виконавців)."""
+
+    maintenance_log = models.ForeignKey(
+        MaintenanceLog,
+        verbose_name="Запис журналу",
+        on_delete=models.CASCADE,
+        related_name="executor_links",
+    )
+    person = models.ForeignKey(
+        Person,
+        verbose_name="Виконавець",
+        on_delete=models.PROTECT,
+        related_name="executor_links",
+    )
+
+    class Meta:
+        verbose_name = "Виконавець робіт"
+        verbose_name_plural = "Виконавці робіт"
+        unique_together = ("maintenance_log", "person")
+
+    def __str__(self):
+        return str(self.person)
 
 
 class MaintenanceLogPartUsage(models.Model):

@@ -27,7 +27,7 @@
                 {% for person in persons %}
                 <tr>
                     <td class="fw-semibold">{{ person.full_name }}</td>
-                    <td>{{ person.get_position_display|default:"-" }}</td>
+                    <td>{{ person.position|default:"-" }}</td>
                     {% if can_edit %}
                     <td class="text-end">
                         <a href="{% url 'person_restore' person.pk %}" class="btn btn-sm btn-success">Відновити</a>

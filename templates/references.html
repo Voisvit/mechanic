@@ -3,12 +3,50 @@
 {% block title %}{{ page_title }}{% endblock %}
 
 {% block content %}
+<style>
+    .persons-table-wrapper {
+        max-height: calc(100vh - 380px);
+        min-height: 200px;
+        overflow-y: auto;
+    }
+
+    .persons-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background-color: var(--bs-tertiary-bg, #f8f9fa);
+        white-space: nowrap;
+    }
+
+    .persons-table th.sortable {
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .persons-table th.sortable::after {
+        content: " ↕";
+        color: var(--bs-secondary-color, #6c757d);
+        font-weight: 400;
+    }
+
+    .persons-table th.sorted-asc::after { content: " ↑"; }
+    .persons-table th.sorted-desc::after { content: " ↓"; }
+
+    .persons-table .stat-col {
+        text-align: center;
+        width: 120px;
+    }
+</style>
+
 <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
     <div>
-        <h1 class="h3 mb-1">Дійові особи</h1>
-        <p class="text-secondary mb-0">Перелік відповідальних працівників та виконавців для системи ТО.</p>
+        <h1 class="h3 mb-1">Відповідальні особи</h1>
+        <p class="text-secondary mb-0">
+            Роботи, у яких особа вказана <strong>виконавцем</strong>, за {{ period_title }}: {{ period_label }}.
+        </p>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'references_print' %}?{{ query_string }}" class="btn btn-outline-dark" target="_blank">Друк</a>
         <a href="{% url 'inactive_persons' %}" class="btn btn-outline-secondary">Неактивні особи{% if inactive_count %} ({{ inactive_count }}){% endif %}</a>
         {% if can_edit %}
         <a href="{% url 'person_create' %}" class="btn btn-success">Додати особу</a>
@@ -16,37 +54,160 @@
     </div>
 </div>
 
+<div class="card shadow-sm mb-3">
+    <div class="card-body d-flex flex-wrap align-items-end gap-4">
+        <form method="get" class="d-flex flex-wrap align-items-end gap-2">
+            <div>
+                <label for="stats-season" class="form-label">Сезон (15.09 — 14.09)</label>
+                <select id="stats-season" name="season" class="form-select">
+                    {% for value, label in season_choices %}
+                    <option value="{{ value }}" {% if value == period.season %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="btn btn-dark">Показати сезон</button>
+        </form>
+
+        <form method="get" class="d-flex flex-wrap align-items-end gap-2">
+            <div>
+                <label for="stats-year" class="form-label">Календарний рік</label>
+                <select id="stats-year" name="year" class="form-select">
+                    {% for value in year_choices %}
+                    <option value="{{ value }}" {% if value == period.year %}selected{% endif %}>{{ value }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="btn btn-dark">Показати рік</button>
+        </form>
+
+        <form method="get" class="d-flex flex-wrap align-items-end gap-2">
+            <div>
+                <label for="stats-date-from" class="form-label">Дата від</label>
+                <input id="stats-date-from" type="date" name="date_from" value="{{ period.date_from|date:'Y-m-d' }}" class="form-control">
+            </div>
+            <div>
+                <label for="stats-date-to" class="form-label">Дата до</label>
+                <input id="stats-date-to" type="date" name="date_to" value="{{ period.date_to|date:'Y-m-d' }}" class="form-control">
+            </div>
+            <button type="submit" class="btn btn-dark">Показати період</button>
+        </form>
+    </div>
+    {% if period.error %}
+    <div class="alert alert-danger mx-3 mb-3">{{ period.error }}</div>
+    {% endif %}
+</div>
+
 <div class="card shadow-sm">
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
-                <tr>
-                    <th>ПІБ</th>
-                    <th>Посада</th>
-                    {% if can_edit %}
-                    <th class="text-end">Дії</th>
-                    {% endif %}
-                </tr>
-            </thead>
-            <tbody>
-                {% for person in persons %}
-                <tr>
-                    <td class="fw-semibold">{{ person.full_name }}</td>
-                    <td>{{ person.get_position_display|default:"-" }}</td>
-                    {% if can_edit %}
-                    <td class="text-end">
-                        <a href="{% url 'person_update' person.pk %}" class="btn btn-sm btn-outline-primary">Редагувати</a>
-                        <a href="{% url 'person_deactivate' person.pk %}" class="btn btn-sm btn-outline-danger">Деактивувати</a>
-                    </td>
-                    {% endif %}
-                </tr>
-                {% empty %}
-                <tr>
-                    <td colspan="{% if can_edit %}3{% else %}2{% endif %}" class="text-center py-4 text-secondary">Особи ще не додані.</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <div class="card-body pb-0 d-flex flex-wrap align-items-center gap-3">
+        <input type="search" id="persons-search" class="form-control" style="max-width: 420px;" placeholder="Пошук за ПІБ або посадою">
+        <span class="text-secondary small">Осіб: <span id="persons-count">{{ rows|length }}</span></span>
+    </div>
+    <div class="card-body">
+        <div class="persons-table-wrapper">
+            <table class="table table-hover align-middle mb-0 persons-table" id="persons-table">
+                <thead>
+                    <tr>
+                        <th class="sortable" data-type="text">ПІБ</th>
+                        <th class="sortable" data-type="text">Посада</th>
+                        <th class="sortable stat-col" data-type="number" title="Скільки різних машин обслуговувала особа">Одиниць обладнання</th>
+                        <th class="sortable stat-col" data-type="number" title="Ремонт, КР, СР, ПР">Ремонти</th>
+                        <th class="sortable stat-col" data-type="number" title="ТО-1, ТО-2, ТО-3">ТО</th>
+                        <th class="sortable stat-col" data-type="number">Усього робіт</th>
+                        {% if can_edit %}
+                        <th class="text-end">Дії</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr data-search="{{ row.person.full_name|lower }} {{ row.person.position|lower }}">
+                        <td class="fw-semibold" data-value="{{ row.person.full_name }}">
+                            {{ row.person.full_name }}
+                            {% if not row.person.is_active %}<span class="badge text-bg-secondary ms-1">неактивна</span>{% endif %}
+                        </td>
+                        <td data-value="{{ row.person.position }}">{{ row.person.position|default:"-" }}</td>
+                        <td class="stat-col" data-value="{{ row.machines }}">{{ row.machines }}</td>
+                        <td class="stat-col" data-value="{{ row.repairs }}">{{ row.repairs }}</td>
+                        <td class="stat-col" data-value="{{ row.maintenance }}">{{ row.maintenance }}</td>
+                        <td class="stat-col fw-semibold" data-value="{{ row.total }}">{{ row.total }}</td>
+                        {% if can_edit %}
+                        <td class="text-end text-nowrap">
+                            <a href="{% url 'person_update' row.person.pk %}" class="btn btn-sm btn-outline-primary">Редагувати</a>
+                            {% if row.person.is_active %}
+                            <a href="{% url 'person_deactivate' row.person.pk %}" class="btn btn-sm btn-outline-danger">Деактивувати</a>
+                            {% endif %}
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="{% if can_edit %}7{% else %}6{% endif %}" class="text-center py-4 text-secondary">Особи ще не додані.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="small text-secondary mt-2 mb-0">
+            Робота з кількома виконавцями зараховується кожному з них. Відповідальна особа в статистиці не враховується.
+        </p>
     </div>
 </div>
+
+{% if excluded_persons %}
+<div class="card shadow-sm mt-3">
+    <div class="card-body">
+        <h2 class="h6 mb-2">Не враховуються в статистиці</h2>
+        <ul class="list-unstyled mb-0">
+            {% for person in excluded_persons %}
+            <li class="d-flex align-items-center gap-2 py-1">
+                <span>{{ person.full_name }}{% if person.position %} — <span class="text-secondary">{{ person.position }}</span>{% endif %}</span>
+                {% if can_edit %}
+                <a href="{% url 'person_update' person.pk %}" class="btn btn-sm btn-outline-primary">Редагувати</a>
+                {% if person.is_active %}<a href="{% url 'person_deactivate' person.pk %}" class="btn btn-sm btn-outline-danger">Деактивувати</a>{% endif %}
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+</div>
+{% endif %}
+
+<script>
+    (function () {
+        const table = document.getElementById("persons-table");
+        const tbody = table.querySelector("tbody");
+        const search = document.getElementById("persons-search");
+        const counter = document.getElementById("persons-count");
+        const dataRows = Array.from(tbody.querySelectorAll("tr[data-search]"));
+
+        search.addEventListener("input", function () {
+            const query = search.value.trim().toLowerCase();
+            let visible = 0;
+            dataRows.forEach(function (row) {
+                const show = !query || row.dataset.search.includes(query);
+                row.hidden = !show;
+                visible += show ? 1 : 0;
+            });
+            counter.textContent = String(visible);
+        });
+
+        table.querySelectorAll("th.sortable").forEach(function (header, columnIndex) {
+            header.addEventListener("click", function () {
+                const numeric = header.dataset.type === "number";
+                const ascending = numeric ? header.classList.contains("sorted-desc") : !header.classList.contains("sorted-asc");
+                table.querySelectorAll("th.sortable").forEach(function (other) {
+                    other.classList.remove("sorted-asc", "sorted-desc");
+                });
+                header.classList.add(ascending ? "sorted-asc" : "sorted-desc");
+                dataRows.sort(function (a, b) {
+                    const left = a.children[columnIndex].dataset.value;
+                    const right = b.children[columnIndex].dataset.value;
+                    const result = numeric ? Number(left) - Number(right) : left.localeCompare(right, "uk");
+                    return ascending ? result : -result;
+                });
+                dataRows.forEach(function (row) { tbody.appendChild(row); });
+            });
+        });
+    })();
+</script>
 {% endblock %}

@@ -124,13 +124,13 @@ mechanic/
 |---|---|---|
 | `Machine` | Обладнання | name, technological_number, inventory_number, brand, location, length, height, description, **is_active**; `last_capital_repair`, `last_medium_repair`, `last_current_repair` — дати останніх КР/СР/ПР, внесені вручну (DateField, перше число місяця, ввід `ММ.РРРР`) |
 | `MachineSpec` | ТТХ машини (OneToOne) | описи ЩЗТО, ТО-1, ТО-2, ТО-3 |
-| `Person` | Дійові особи | full_name, position (choices: головний інженер, нач. підготовчої дільниці, механік, слюсар, інше), **is_active** |
+| `Person` | Дійові особи | full_name, position (довільний текст), **exclude_from_stats** (підрядники, служби — не рахуються в статистиці), **is_active** |
 | `Part` | Довідник запчастин/матеріалів | name, unit, description; дублікат = однакові name+unit+description без урахування регістру |
 | `MachinePart` | Склад запчастин машини | machine, part, quantity; unique (machine, part) |
 | `PartAnalyticalMapping` | Аналог/комплект | source_part → target_part × quantity_factor; без самопосилань і циклів A↔B |
 | `MaintenanceType` | Вид робіт | code: `ТО-1`, `ТО-2`, `ТО-3`, `КР`, `СР`, `ПР` (для планів) + `Ремонт` (лише для журналу, створюється автоматично) |
 | `MaintenancePlan` | Планова робота | machine, maintenance_type, planned_date, status, note |
-| `MaintenanceLog` | Факт виконання | machine, maintenance_type, performed_date, work_description, responsible_person, executor, related_plan (nullable) |
+| `MaintenanceLog` | Факт виконання | machine, maintenance_type, performed_date, work_description, responsible_person, **executors** (M2M через `MaintenanceLogExecutor`, PROTECT на особу; один або кілька), related_plan (nullable) |
 | `MaintenanceLogPartUsage` | Витрата запчастин у роботі | maintenance_log, part, quantity; unique (log, part) |
 
 Статуси плану: `planned`, `done`, `cancelled` зберігаються в БД.
@@ -151,6 +151,15 @@ mechanic/
   копіює плани з місяця-джерела в цільовий без дублікатів; якщо днів менше —
   дата зсувається на останній день.
 - **Масове створення планів** — formset `maintenance_plan_bulk_create`.
+- **Виконавці запису журналу**: кілька `<select name="executors">` у формі (рядки «Додати виконавця»,
+  як запчастини), поле `ExecutorsField` ігнорує порожні; зберігаються `form.save_executors()` після `save()`.
+  Міграція 0010 перенесла старий FK `executor` у таблицю зв'язків (відкат відновлює першого виконавця).
+- **Статистика осіб** (`/references/`, `build_person_stats_context`; друк `/references/print/`):
+  лише роль **виконавця** (відповідальний не рахується), робота з кількома виконавцями — кожному.
+  Колонки: одиниць обладнання (різні машини), Ремонти (Ремонт+КР+СР+ПР), ТО (ТО-1/2/3), усього.
+  Період за замовчуванням — сезон 15.09–14.09 (ремонтний період 15.08–15.09 у статистиці рахується),
+  також календарний рік або довільні дати. Особи з `exclude_from_stats` — окремим списком без цифр;
+  неактивні показуються, якщо мали роботи в періоді. Пошук і сортування — JS на сторінці.
 - **Додати обладнання до графіків ТО** (`/schedule/plans/series/`, `maintenance_plan_series_create`,
   генератор `build_plan_series`): для однієї машини — числа місяця × місяці періоду (до 24),
   види ТО циклом (напр. ТО-1, ТО-1, ТО-2, ТО-1, ТО-1, ТО-3). Неіснуюче число → останній день місяця;

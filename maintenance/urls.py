@@ -69,6 +69,7 @@ urlpatterns = [
     path('parts/print/', readable(views.parts_print), name='parts_print'),
     path('parts/export/', readable(views.parts_export_xlsx), name='parts_export_xlsx'),
     path('references/', readable(views.references), name='references'),
+    path('references/print/', readable(views.references_print), name='references_print'),
     path('references/inactive/', readable(views.inactive_persons), name='inactive_persons'),
     path('references/add/', protected(views.person_create), name='person_create'),
     path('references/<int:pk>/edit/', protected(views.person_update), name='person_update'),

@@ -1,6 +1,6 @@
 import calendar
 from decimal import Decimal
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -35,6 +35,7 @@ from .models import (
     Machine,
     MachinePart,
     MaintenanceLog,
+    MaintenanceLogExecutor,
     MaintenanceLogPartUsage,
     MaintenancePlan,
     MaintenanceType,
@@ -863,7 +864,7 @@ def machine_detail(request, pk):
         Machine.objects.prefetch_related(
             "maintenance_logs__maintenance_type",
             "maintenance_logs__responsible_person",
-            "maintenance_logs__executor",
+            "maintenance_logs__executors",
             Prefetch(
                 "maintenance_logs__used_parts",
                 queryset=MaintenanceLogPartUsage.objects.select_related("part").order_by("part__name"),
@@ -874,8 +875,8 @@ def machine_detail(request, pk):
     maintenance_logs = machine.maintenance_logs.select_related(
         "maintenance_type",
         "responsible_person",
-        "executor",
     ).prefetch_related(
+        "executors",
         Prefetch(
             "used_parts",
             queryset=MaintenanceLogPartUsage.objects.select_related("part").order_by("part__name"),
@@ -902,7 +903,7 @@ def machine_detail_print(request, pk):
         Machine.objects.prefetch_related(
             "maintenance_logs__maintenance_type",
             "maintenance_logs__responsible_person",
-            "maintenance_logs__executor",
+            "maintenance_logs__executors",
             Prefetch(
                 "maintenance_logs__used_parts",
                 queryset=MaintenanceLogPartUsage.objects.select_related("part").order_by("part__name"),
@@ -913,8 +914,8 @@ def machine_detail_print(request, pk):
     maintenance_logs = machine.maintenance_logs.select_related(
         "maintenance_type",
         "responsible_person",
-        "executor",
     ).prefetch_related(
+        "executors",
         Prefetch(
             "used_parts",
             queryset=MaintenanceLogPartUsage.objects.select_related("part").order_by("part__name"),
@@ -966,6 +967,7 @@ def maintenance_log_create(request, pk):
                 maintenance_log = form.save(commit=False)
                 maintenance_log.machine = machine
                 maintenance_log.save()
+                form.save_executors(maintenance_log)
                 usage_formset.instance = maintenance_log
                 usage_formset.save()
                 sync_maintenance_log_plan(maintenance_log)
@@ -1022,6 +1024,7 @@ def maintenance_log_update(request, pk, log_pk):
         if form.is_valid() and usage_formset.is_valid():
             with transaction.atomic():
                 maintenance_log = form.save()
+                form.save_executors(maintenance_log)
                 usage_formset.save()
                 sync_maintenance_log_plan(maintenance_log, previous_plan_id)
             return redirect(back_url)
@@ -2534,17 +2537,133 @@ def parts_export_xlsx(request):
     return response
 
 
-def references(request):
-    persons = Person.objects.filter(is_active=True).order_by("full_name")
+SEASON_START = (9, 15)  # Сезон: з 15 вересня по 14 вересня наступного року.
+STATS_REPAIR_CODES = ("Ремонт", "КР", "СР", "ПР")
 
+
+def get_season_start_year(day):
+    return day.year if (day.month, day.day) >= SEASON_START else day.year - 1
+
+
+def get_season_range(start_year):
+    return date(start_year, *SEASON_START), date(start_year + 1, *SEASON_START) - timedelta(days=1)
+
+
+def get_person_stats_period(request, today):
+    """Період статистики з GET: дати від/до, календарний рік або сезон; за замовчуванням поточний сезон."""
+    current_season = get_season_start_year(today)
+    date_from_raw = request.GET.get("date_from", "").strip()
+    date_to_raw = request.GET.get("date_to", "").strip()
+    year_raw = request.GET.get("year", "").strip()
+    season_raw = request.GET.get("season", "").strip()
+    error = ""
+    try:
+        if date_from_raw or date_to_raw:
+            date_from, date_to = date.fromisoformat(date_from_raw), date.fromisoformat(date_to_raw)
+            if date_from > date_to:
+                raise ValueError("«Дата від» не може бути пізнішою за «Дата до».")
+            return {"mode": "custom", "date_from": date_from, "date_to": date_to, "season": None, "year": None, "error": ""}
+        if year_raw:
+            year = int(year_raw)
+            return {"mode": "year", "date_from": date(year, 1, 1), "date_to": date(year, 12, 31), "season": None, "year": year, "error": ""}
+        if season_raw:
+            current_season = int(season_raw)
+            get_season_range(current_season)
+    except ValueError as exc:
+        error = str(exc) if "Дата" in str(exc) else "Некоректний період."
+        error += " Показано поточний сезон."
+        current_season = get_season_start_year(today)
+    date_from, date_to = get_season_range(current_season)
+    return {"mode": "season", "date_from": date_from, "date_to": date_to, "season": current_season, "year": None, "error": error}
+
+
+def build_person_stats_context(request):
+    today = timezone.localdate()
+    period = get_person_stats_period(request, today)
+    date_from, date_to = period["date_from"], period["date_to"]
+
+    stats = {}
+    for person_id, machine_id, code in MaintenanceLogExecutor.objects.filter(
+        maintenance_log__performed_date__range=(date_from, date_to)
+    ).values_list("person_id", "maintenance_log__machine_id", "maintenance_log__maintenance_type__code"):
+        person_stats = stats.setdefault(person_id, {"machines": set(), "repairs": 0, "maintenance": 0, "total": 0})
+        person_stats["machines"].add(machine_id)
+        person_stats["total"] += 1
+        if code in STATS_REPAIR_CODES:
+            person_stats["repairs"] += 1
+        else:
+            person_stats["maintenance"] += 1
+
+    persons = Person.objects.filter(Q(is_active=True) | Q(pk__in=stats.keys())).order_by("full_name")
+    rows = []
+    excluded = []
+    for person in persons:
+        if person.exclude_from_stats:
+            excluded.append(person)
+            continue
+        person_stats = stats.get(person.pk, {"machines": set(), "repairs": 0, "maintenance": 0, "total": 0})
+        rows.append(
+            {
+                "person": person,
+                "machines": len(person_stats["machines"]),
+                "repairs": person_stats["repairs"],
+                "maintenance": person_stats["maintenance"],
+                "total": person_stats["total"],
+            }
+        )
+
+    first_log_date = MaintenanceLog.objects.order_by("performed_date").values_list("performed_date", flat=True).first() or today
+    first_season = min(get_season_start_year(first_log_date), get_season_start_year(today))
+    season_choices = []
+    for start_year in range(get_season_start_year(today) + 1, first_season - 1, -1):
+        season_from, season_to = get_season_range(start_year)
+        season_choices.append((start_year, f"{start_year}/{start_year + 1} ({season_from:%d.%m.%Y} — {season_to:%d.%m.%Y})"))
+    year_choices = list(range(today.year + 1, min(first_log_date.year, today.year) - 1, -1))
+
+    if period["mode"] == "season":
+        period_title = f"сезон {period['season']}/{period['season'] + 1}"
+    elif period["mode"] == "year":
+        period_title = f"{period['year']} рік"
+    else:
+        period_title = "період"
+
+    return {
+        "period": period,
+        "period_title": period_title,
+        "period_label": f"{date_from:%d.%m.%Y} — {date_to:%d.%m.%Y}",
+        "rows": rows,
+        "excluded_persons": excluded,
+        "season_choices": season_choices,
+        "year_choices": year_choices,
+        "query_string": request.GET.urlencode(),
+        "inactive_count": Person.objects.filter(is_active=False).count(),
+    }
+
+
+def references(request):
     return render(
         request,
         "references.html",
-        build_context(
-            "Відповідальні особи",
-            persons=persons,
-            inactive_count=Person.objects.filter(is_active=False).count(),
+        build_context("Відповідальні особи", **build_person_stats_context(request)),
+    )
+
+
+def references_print(request):
+    context = build_person_stats_context(request)
+    return render(
+        request,
+        "print_references.html",
+        build_print_context(
+            f"Роботи виконавців ТО та ремонтів — {context['period_title']} ({context['period_label']})",
+            **context,
         ),
+    )
+
+
+def get_position_options():
+    return sorted(
+        {position for position in Person.objects.exclude(position="").values_list("position", flat=True)},
+        key=str.casefold,
     )
 
 
@@ -2576,6 +2695,7 @@ def person_create(request):
         build_context(
             "Додати особу",
             form=form,
+            position_options=get_position_options(),
             form_title="Додати особу",
             back_url=reverse("references"),
             cancel_url=reverse("references"),
@@ -2601,6 +2721,7 @@ def person_update(request, pk):
             "Редагувати особу",
             person=person,
             form=form,
+            position_options=get_position_options(),
             form_title="Редагувати особу",
             back_url=reverse("references"),
             cancel_url=reverse("references"),

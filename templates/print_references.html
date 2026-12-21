@@ -1,0 +1,77 @@
+{% extends "print_layout.html" %}
+
+{% block extra_print_styles %}
+<style>
+    @page {
+        size: A4 portrait;
+        margin: 12mm;
+    }
+
+    .persons-print-table th,
+    .persons-print-table td {
+        padding: 4px 6px;
+    }
+
+    .persons-print-table .stat-col {
+        text-align: center;
+        width: 80px;
+    }
+
+    @media print {
+        .persons-print-table thead {
+            display: table-header-group;
+        }
+
+        .persons-print-table tr {
+            break-inside: avoid;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block print_content %}
+<table class="print-table persons-print-table">
+    <thead>
+        <tr>
+            <th>№</th>
+            <th>ПІБ</th>
+            <th>Посада</th>
+            <th class="stat-col">Одиниць обладнання</th>
+            <th class="stat-col">Ремонти</th>
+            <th class="stat-col">ТО</th>
+            <th class="stat-col">Усього робіт</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+        <tr>
+            <td>{{ forloop.counter }}</td>
+            <td>{{ row.person.full_name }}</td>
+            <td>{{ row.person.position|default:"-" }}</td>
+            <td class="stat-col">{{ row.machines }}</td>
+            <td class="stat-col">{{ row.repairs }}</td>
+            <td class="stat-col">{{ row.maintenance }}</td>
+            <td class="stat-col"><strong>{{ row.total }}</strong></td>
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="7">Дані відсутні.</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+<p>
+    Враховано роботи, у яких особа вказана виконавцем. Ремонти — Ремонт, КР, СР, ПР; ТО — ТО-1, ТО-2, ТО-3.
+    Робота з кількома виконавцями зараховується кожному з них.
+</p>
+{% endblock %}
+
+{% block print_signatures %}
+<section class="signature-block">
+    <div class="signature-row">
+        <span>Механік</span>
+        <span class="signature-line"></span>
+        <span>Підпис</span>
+    </div>
+</section>
+{% endblock %}

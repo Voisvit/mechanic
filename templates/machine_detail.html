@@ -77,7 +77,7 @@
                                 <th>Тип ТО</th>
                                 <th>Опис робіт</th>
                                 <th>Відповідальний</th>
-                                <th>Виконавець</th>
+                                <th>Виконавці</th>
                                 {% if can_edit %}
                                 <th class="text-end">Дії</th>
                                 {% endif %}
@@ -105,7 +105,7 @@
                                     {% endif %}
                                 </td>
                                 <td>{{ log.responsible_person.full_name }}</td>
-                                <td>{{ log.executor.full_name }}</td>
+                                <td>{% for person in log.executors.all %}<div>{{ person.full_name }}</div>{% endfor %}</td>
                                 {% if can_edit %}
                                 <td class="text-end">
                                     <a href="{% url 'maintenance_log_update' machine.pk log.pk %}{{ next_query }}" class="btn btn-sm btn-outline-primary">

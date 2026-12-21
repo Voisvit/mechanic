@@ -273,7 +273,10 @@ class PartForm(BootstrapMixin, forms.ModelForm):
 class PersonForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Person
-        fields = ["full_name", "position", "is_active"]
+        fields = ["full_name", "position", "exclude_from_stats", "is_active"]
+        widgets = {
+            "position": forms.TextInput(attrs={"list": "person-position-options", "autocomplete": "off"}),
+        }
 
 
 class MonthlyScheduleTransferForm(BootstrapMixin, forms.Form):
@@ -306,6 +309,13 @@ class MonthlyScheduleTransferForm(BootstrapMixin, forms.Form):
         return cleaned_data
 
 
+class ExecutorsField(forms.ModelMultipleChoiceField):
+    """Кілька однакових <select name="executors">: порожні рядки ігноруються."""
+
+    def clean(self, value):
+        return super().clean([item for item in (value or []) if str(item).strip()])
+
+
 class MaintenanceLogForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = MaintenanceLog
@@ -314,7 +324,6 @@ class MaintenanceLogForm(BootstrapMixin, forms.ModelForm):
             "maintenance_type",
             "work_description",
             "responsible_person",
-            "executor",
             "related_plan",
         ]
         widgets = {
@@ -338,11 +347,27 @@ class MaintenanceLogForm(BootstrapMixin, forms.ModelForm):
         ),
     )
 
+    executors = ExecutorsField(
+        label="Виконавці",
+        queryset=Person.objects.none(),
+        error_messages={"required": "Вкажіть хоча б одного виконавця."},
+    )
+
     def __init__(self, *args, machine=None, selected_plan=None, **kwargs):
         self.machine = machine
         super().__init__(*args, **kwargs)
         self.fields["responsible_person"].queryset = Person.objects.filter(is_active=True).order_by("full_name")
-        self.fields["executor"].queryset = Person.objects.filter(is_active=True).order_by("full_name")
+        # Виконавці вже збереженого запису лишаються у виборі, навіть якщо особу деактивовано.
+        current_executor_ids = []
+        if self.instance.pk:
+            current_executor_ids = list(self.instance.executors.values_list("pk", flat=True))
+            self.initial.setdefault("executors", current_executor_ids)
+        self.fields["executors"].queryset = Person.objects.filter(
+            Q(is_active=True) | Q(pk__in=current_executor_ids)
+        ).order_by("full_name")
+        self.order_fields(
+            ["performed_date", "maintenance_type", "work_description", "responsible_person", "executors", "related_plan"]
+        )
         ensure_repair_maintenance_type()
         self.fields["maintenance_type"].queryset = MaintenanceType.objects.filter(
             code__in=MAINTENANCE_LOG_TYPE_CODES
@@ -364,6 +389,20 @@ class MaintenanceLogForm(BootstrapMixin, forms.ModelForm):
                 .order_by("planned_date", "maintenance_type__code")
             )
         self.fields["related_plan"].queryset = active_plan_queryset
+
+    def executor_rows(self):
+        """Значення для рядків «Виконавець» у шаблоні: вибрані особи або один порожній рядок."""
+        values = self["executors"].value() or []
+        if not isinstance(values, (list, tuple)):
+            values = [values]
+        values = [str(value) for value in values if str(value)]
+        return values or [""]
+
+    def executor_choices(self):
+        return [(str(person.pk), person.full_name) for person in self.fields["executors"].queryset]
+
+    def save_executors(self, maintenance_log):
+        maintenance_log.executors.set(self.cleaned_data["executors"])
 
     def clean(self):
         cleaned_data = super().clean()

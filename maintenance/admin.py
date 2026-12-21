@@ -5,6 +5,7 @@ from .models import (
     MachinePart,
     MachineSpec,
     MaintenanceLog,
+    MaintenanceLogExecutor,
     MaintenanceLogPartUsage,
     MaintenancePlan,
     MaintenanceType,
@@ -23,8 +24,8 @@ class MachineAdmin(admin.ModelAdmin):
 
 @admin.register(Person)
 class PersonAdmin(admin.ModelAdmin):
-    list_display = ("full_name", "position", "is_active")
-    list_filter = ("is_active", "position")
+    list_display = ("full_name", "position", "exclude_from_stats", "is_active")
+    list_filter = ("is_active", "exclude_from_stats")
     search_fields = ("full_name", "position")
 
 
@@ -70,15 +71,21 @@ class MaintenancePlanAdmin(admin.ModelAdmin):
     date_hierarchy = "planned_date"
 
 
+class MaintenanceLogExecutorInline(admin.TabularInline):
+    model = MaintenanceLogExecutor
+    extra = 0
+    autocomplete_fields = ("person",)
+
+
 @admin.register(MaintenanceLog)
 class MaintenanceLogAdmin(admin.ModelAdmin):
-    list_display = ("machine", "maintenance_type", "performed_date", "responsible_person", "executor")
+    inlines = (MaintenanceLogExecutorInline,)
+    list_display = ("machine", "maintenance_type", "performed_date", "responsible_person")
     list_filter = ("maintenance_type", "performed_date")
     autocomplete_fields = (
         "machine",
         "maintenance_type",
         "responsible_person",
-        "executor",
         "related_plan",
     )
     search_fields = (
@@ -89,7 +96,7 @@ class MaintenanceLogAdmin(admin.ModelAdmin):
         "maintenance_type__name",
         "work_description",
         "responsible_person__full_name",
-        "executor__full_name",
+        "executors__full_name",
     )
     date_hierarchy = "performed_date"
 
