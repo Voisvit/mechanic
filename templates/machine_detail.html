@@ -17,6 +17,9 @@
         <a href="{% url 'machine_detail_print' machine.pk %}" id="machine-print-link" class="btn btn-outline-dark" target="_blank" title="Друкуються позначені записи, або всі, якщо нічого не позначено">Друк</a>
         {% if can_edit %}
         <a href="{% url 'machine_update' machine.pk %}" class="btn btn-outline-primary">Редагувати</a>
+        {% if machine.is_active %}
+        <a href="{% url 'maintenance_plan_series_create' %}?machine={{ machine.pk }}&next={{ request.get_full_path|urlencode }}" class="btn btn-outline-success">Додати в графіки ТО</a>
+        {% endif %}
         {% endif %}
         <a href="{% url 'machine_specification' machine.pk %}" class="btn btn-dark">ТТХ машини</a>
         <a href="{% url 'machine_analytics' machine.pk %}" class="btn btn-outline-secondary">Аналітика</a>

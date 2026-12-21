@@ -136,6 +136,27 @@ class MachineForm(BootstrapMixin, forms.ModelForm):
             "description": forms.Textarea(attrs={"rows": 4}),
         }
 
+    def clean(self):
+        cleaned_data = super().clean()
+        name = (cleaned_data.get("name") or "").strip()
+        technological_number = (cleaned_data.get("technological_number") or "").strip()
+        if name and cleaned_data.get("is_active"):
+            # Порівняння в Python: SQLite не враховує регістр кирилиці в iexact.
+            duplicates = Machine.objects.filter(is_active=True)
+            if self.instance.pk:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            key = (name.casefold(), technological_number.casefold())
+            if any(
+                (machine_name.strip().casefold(), (machine_tech or "").strip().casefold()) == key
+                for machine_name, machine_tech in duplicates.values_list("name", "technological_number")
+            ):
+                raise forms.ValidationError(
+                    f"Активна машина «{name}»"
+                    + (f" з технологічним номером «{technological_number}»" if technological_number else " без технологічного номера")
+                    + " уже є у списку обладнання. Повторно її не створено."
+                )
+        return cleaned_data
+
 
 class MachineRepairDatesForm(BootstrapMixin, forms.ModelForm):
     last_capital_repair = MonthYearField(label="Кап. ремонт", help_text="")
@@ -602,3 +623,101 @@ class MaintenancePlanForm(BootstrapMixin, forms.ModelForm):
         self.fields["maintenance_type"].queryset = MaintenanceType.objects.filter(
             code__in=ALLOWED_MAINTENANCE_TYPE_CODES
         ).order_by("code", "name")
+
+
+PLAN_SERIES_MAX_MONTHS = 24
+PLAN_SERIES_MAX_STEPS = 24
+PLAN_SERIES_MONTH_CHOICES = [
+    (1, "Січень"), (2, "Лютий"), (3, "Березень"), (4, "Квітень"), (5, "Травень"), (6, "Червень"),
+    (7, "Липень"), (8, "Серпень"), (9, "Вересень"), (10, "Жовтень"), (11, "Листопад"), (12, "Грудень"),
+]
+# Латинські літери, схожі на кириличні, які механік може набрати в коді виду ТО.
+LATIN_TO_CYRILLIC = str.maketrans({"T": "Т", "O": "О", "K": "К", "P": "Р", "C": "С", "t": "Т", "o": "О", "k": "К", "p": "Р", "c": "С"})
+
+
+def normalize_maintenance_type_code(raw_code):
+    code = re.sub(r"[\s_]+", "", raw_code).translate(LATIN_TO_CYRILLIC).upper()
+    return re.sub(r"^ТО-?(\d)$", r"ТО-\1", code)
+
+
+class MaintenancePlanSeriesForm(BootstrapMixin, forms.Form):
+    machine = forms.ModelChoiceField(
+        label="Обладнання",
+        queryset=Machine.objects.none(),
+        empty_label="Оберіть обладнання",
+    )
+    days = forms.CharField(
+        label="Числа місяця",
+        max_length=100,
+        help_text="Через кому, наприклад: 14, 30. Якщо числа немає в місяці (30 лютого) — останній день місяця.",
+        widget=forms.TextInput(attrs={"placeholder": "14, 30"}),
+    )
+    type_sequence = forms.CharField(
+        label="Послідовність видів ТО",
+        max_length=300,
+        help_text="По черзі через кому, наприклад: ТО-1, ТО-1, ТО-2, ТО-1, ТО-1, ТО-3. Після останнього цикл починається знову.",
+        widget=forms.TextInput(attrs={"placeholder": "ТО-1, ТО-1, ТО-2"}),
+    )
+    start_month = forms.TypedChoiceField(label="З місяця", choices=PLAN_SERIES_MONTH_CHOICES, coerce=int)
+    start_year = forms.TypedChoiceField(label="Рік", choices=(), coerce=int)
+    end_month = forms.TypedChoiceField(label="По місяць", choices=PLAN_SERIES_MONTH_CHOICES, coerce=int)
+    end_year = forms.TypedChoiceField(label="Рік", choices=(), coerce=int)
+    skip_repair_season = forms.BooleanField(
+        label="Не планувати ТО в ремонтний період (з 15 серпня по 15 вересня включно)",
+        required=False,
+    )
+
+    def __init__(self, *args, today=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        today = today or date.today()
+        year_choices = [(year, str(year)) for year in range(today.year - 1, today.year + 3)]
+        self.fields["start_year"].choices = year_choices
+        self.fields["end_year"].choices = year_choices
+        self.fields["machine"].queryset = Machine.objects.filter(is_active=True).order_by("name", "inventory_number")
+        for name in ("start_month", "start_year", "end_month", "end_year"):
+            self.fields[name].widget.attrs["class"] = "form-select"
+        self.fields["machine"].widget.attrs["class"] = "form-select"
+
+    def clean_days(self):
+        raw_values = [value for value in re.split(r"[,;\s]+", self.cleaned_data["days"]) if value]
+        days = set()
+        for value in raw_values:
+            if not value.isdigit() or not 1 <= int(value) <= 31:
+                raise forms.ValidationError(f"«{value}» — не число місяця. Вкажіть числа від 1 до 31 через кому.")
+            days.add(int(value))
+        if not days:
+            raise forms.ValidationError("Вкажіть хоча б одне число місяця.")
+        return sorted(days)
+
+    def clean_type_sequence(self):
+        raw_codes = [value.strip() for value in re.split(r"[,;]+", self.cleaned_data["type_sequence"]) if value.strip()]
+        if not raw_codes:
+            raise forms.ValidationError("Вкажіть хоча б один вид ТО.")
+        if len(raw_codes) > PLAN_SERIES_MAX_STEPS:
+            raise forms.ValidationError(f"Послідовність не може містити більше {PLAN_SERIES_MAX_STEPS} кроків.")
+        types_by_code = {
+            maintenance_type.code: maintenance_type
+            for maintenance_type in MaintenanceType.objects.filter(code__in=ALLOWED_MAINTENANCE_TYPE_CODES)
+        }
+        sequence = []
+        for raw_code in raw_codes:
+            maintenance_type = types_by_code.get(normalize_maintenance_type_code(raw_code))
+            if maintenance_type is None:
+                raise forms.ValidationError(
+                    f"Невідомий вид робіт «{raw_code}». Допустимі: {', '.join(ALLOWED_MAINTENANCE_TYPE_CODES)}."
+                )
+            sequence.append(maintenance_type)
+        return sequence
+
+    def clean(self):
+        cleaned_data = super().clean()
+        keys = ("start_year", "start_month", "end_year", "end_month")
+        if all(cleaned_data.get(key) for key in keys):
+            start = (cleaned_data["start_year"], cleaned_data["start_month"])
+            end = (cleaned_data["end_year"], cleaned_data["end_month"])
+            months_count = (end[0] - start[0]) * 12 + end[1] - start[1] + 1
+            if end < start:
+                raise forms.ValidationError("Місяць «по» не може бути раніше за місяць «з».")
+            if months_count > PLAN_SERIES_MAX_MONTHS:
+                raise forms.ValidationError(f"Період не може перевищувати {PLAN_SERIES_MAX_MONTHS} місяці.")
+        return cleaned_data

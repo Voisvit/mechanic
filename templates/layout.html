@@ -68,5 +68,38 @@
         integrity="sha384-ndDqU0Gzau9qJ1lfW4pNLlhNTkCfHzAVBReH9diLvGRem5+R9g2FzA8ZGN954O5Q"
         crossorigin="anonymous"
     ></script>
+    <script>
+        // Захист від подвійного натискання: форма з method="post" відправляється лише один раз.
+        // Кнопки блокуються після відправлення (щоб name/value натиснутої кнопки потрапили в запит)
+        // і розблоковуються через 8 с — для форм, що віддають файл і не перезавантажують сторінку.
+        document.addEventListener("submit", function (event) {
+            const form = event.target;
+            if ((form.getAttribute("method") || "").toLowerCase() !== "post") {
+                return;
+            }
+            if (form.dataset.submitting === "1") {
+                event.preventDefault();
+                return;
+            }
+            form.dataset.submitting = "1";
+            const buttons = form.querySelectorAll('button[type="submit"], input[type="submit"], button:not([type])');
+            setTimeout(function () {
+                buttons.forEach(function (button) { button.disabled = true; });
+            }, 0);
+            setTimeout(function () {
+                form.dataset.submitting = "";
+                buttons.forEach(function (button) { button.disabled = false; });
+            }, 8000);
+        });
+        window.addEventListener("pageshow", function (event) {
+            if (!event.persisted) {
+                return;
+            }
+            document.querySelectorAll('form[data-submitting="1"]').forEach(function (form) {
+                form.dataset.submitting = "";
+                form.querySelectorAll("button, input[type=submit]").forEach(function (button) { button.disabled = false; });
+            });
+        });
+    </script>
 </body>
 </html>

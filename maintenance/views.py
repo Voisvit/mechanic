@@ -18,6 +18,7 @@ from .forms import (
     MachineForm,
     MachinePartForm,
     MachineRepairDatesFormSet,
+    MaintenancePlanSeriesForm,
     MachineSpecForm,
     MaintenanceLogForm,
     MaintenanceLogPartUsageFormSet,
@@ -733,9 +734,11 @@ def machine_create(request):
         form = MachineForm(request.POST)
         if form.is_valid():
             machine = form.save()
+            schedule_hint = "Щоб внести її в майбутні графіки ТО, натисніть «Додати в графіки ТО» в картці машини."
             if request.POST.get("save_and_add"):
-                messages.success(request, f"Машину «{machine.name}» збережено. Можна додати наступну.")
+                messages.success(request, f"Машину «{machine.name}» збережено. {schedule_hint} Можна додати наступну.")
                 return redirect("machine_create")
+            messages.success(request, f"Машину «{machine.name}» збережено. {schedule_hint}")
             return redirect("machine_detail", pk=machine.pk)
     else:
         form = MachineForm(initial={"is_active": True})
@@ -2042,6 +2045,165 @@ def maintenance_plan_bulk_create(request):
             cancel_url=next_url,
             next_url=next_url,
             today=today,
+        ),
+    )
+
+
+REPAIR_SEASON_START = (8, 15)
+REPAIR_SEASON_END = (9, 15)
+
+
+def is_repair_season(day):
+    return REPAIR_SEASON_START <= (day.month, day.day) <= REPAIR_SEASON_END
+
+
+def build_plan_series(machine, days, type_sequence, start, end, skip_repair_season, today):
+    """Плани для машини на період: числа місяця × місяці, види ТО по черзі циклом.
+
+    Дати, що минули, не враховуються. Ремонтний період і дати, де вже є план, не зсувають
+    цикл однаково: ремонтний період цикл не займає, наявний план займає своє місце в циклі.
+    """
+    candidate_dates = []
+    year, month = start
+    while (year, month) <= end:
+        last_day = calendar.monthrange(year, month)[1]
+        candidate_dates.extend(sorted({date(year, month, min(day, last_day)) for day in days}))
+        year, month = get_next_month_period(year, month)
+    candidate_dates = [planned_date for planned_date in candidate_dates if planned_date >= today]
+
+    existing_codes = {}
+    if candidate_dates:
+        for planned_date, code in (
+            MaintenancePlan.objects.filter(machine=machine, planned_date__in=candidate_dates)
+            .exclude(status=MaintenancePlan.Status.CANCELLED)
+            .order_by("maintenance_type__code")
+            .values_list("planned_date", "maintenance_type__code")
+        ):
+            existing_codes.setdefault(planned_date, []).append(code)
+
+    rows = []
+    position = 0
+    for planned_date in candidate_dates:
+        if skip_repair_season and is_repair_season(planned_date):
+            rows.append({"date": planned_date, "maintenance_type": None, "status": "season", "existing": ""})
+            continue
+        maintenance_type = type_sequence[position % len(type_sequence)]
+        position += 1
+        existing = ", ".join(existing_codes.get(planned_date, []))
+        rows.append(
+            {
+                "date": planned_date,
+                "maintenance_type": maintenance_type,
+                "status": "exists" if existing else "create",
+                "existing": existing,
+            }
+        )
+    return rows
+
+
+def get_plan_series_signature(cleaned_data):
+    return "|".join(
+        [
+            str(cleaned_data["machine"].pk),
+            ",".join(str(day) for day in cleaned_data["days"]),
+            ",".join(str(maintenance_type.pk) for maintenance_type in cleaned_data["type_sequence"]),
+            f"{cleaned_data['start_year']}-{cleaned_data['start_month']}",
+            f"{cleaned_data['end_year']}-{cleaned_data['end_month']}",
+            "1" if cleaned_data["skip_repair_season"] else "0",
+        ]
+    )
+
+
+def maintenance_plan_series_create(request):
+    today = timezone.localdate()
+    next_url = get_safe_next_url(request, reverse("maintenance_plan_list"))
+    rows = None
+    signature = ""
+
+    if request.method == "POST":
+        form = MaintenancePlanSeriesForm(request.POST, today=today)
+        if form.is_valid():
+            cleaned = form.cleaned_data
+            machine = cleaned["machine"]
+            rows = build_plan_series(
+                machine,
+                cleaned["days"],
+                cleaned["type_sequence"],
+                (cleaned["start_year"], cleaned["start_month"]),
+                (cleaned["end_year"], cleaned["end_month"]),
+                cleaned["skip_repair_season"],
+                today,
+            )
+            signature = get_plan_series_signature(cleaned)
+            selected_dates = set(request.POST.getlist("selected"))
+            for row in rows:
+                row["key"] = row["date"].isoformat()
+                row["checked"] = row["status"] == "create" and (
+                    request.POST.get("action") != "save" or row["key"] in selected_dates
+                )
+
+            if request.POST.get("action") == "save":
+                if request.POST.get("signature") != signature:
+                    messages.warning(request, "Параметри змінено після перегляду. Перевірте список ще раз і збережіть.")
+                    for row in rows:
+                        row["checked"] = row["status"] == "create"
+                else:
+                    plans_to_create = [
+                        MaintenancePlan(
+                            machine=machine,
+                            maintenance_type=row["maintenance_type"],
+                            planned_date=row["date"],
+                            status=MaintenancePlan.Status.PLANNED,
+                        )
+                        for row in rows
+                        if row["checked"]
+                    ]
+                    if not plans_to_create:
+                        messages.info(request, "Не вибрано жодної дати. Нічого не збережено.")
+                    else:
+                        with transaction.atomic():
+                            MaintenancePlan.objects.bulk_create(plans_to_create)
+                        first_date = plans_to_create[0].planned_date
+                        last_date = plans_to_create[-1].planned_date
+                        messages.success(
+                            request,
+                            f"«{machine.name}»: до графіків ТО додано планів — {len(plans_to_create)} "
+                            f"({first_date:%d.%m.%Y} — {last_date:%d.%m.%Y}).",
+                        )
+                        return redirect(next_url)
+    else:
+        initial = {
+            "start_month": today.month,
+            "start_year": today.year,
+            "end_month": 12,
+            "end_year": today.year,
+            "skip_repair_season": True,
+        }
+        machine_id = request.GET.get("machine", "")
+        if machine_id.isdigit() and Machine.objects.filter(pk=machine_id, is_active=True).exists():
+            initial["machine"] = int(machine_id)
+        form = MaintenancePlanSeriesForm(initial=initial, today=today)
+
+    summary = None
+    if rows is not None:
+        summary = {
+            "create": sum(1 for row in rows if row["status"] == "create"),
+            "exists": sum(1 for row in rows if row["status"] == "exists"),
+            "season": sum(1 for row in rows if row["status"] == "season"),
+        }
+
+    return render(
+        request,
+        "maintenance_plan_series_form.html",
+        build_context(
+            "Додати обладнання до графіків ТО",
+            form=form,
+            rows=rows,
+            summary=summary,
+            signature=signature,
+            next_url=next_url,
+            back_url=next_url,
+            type_codes=ALLOWED_MAINTENANCE_TYPE_CODES,
         ),
     )
 

@@ -53,6 +53,7 @@ urlpatterns = [
     path('schedule/yearly/print/', readable(views.yearly_schedule_print), name='yearly_schedule_print'),
     path('schedule/yearly/repair-dates/', protected(views.machine_repair_dates_edit), name='machine_repair_dates_edit'),
     path('schedule/plans/', readable(views.maintenance_plan_list), name='maintenance_plan_list'),
+    path('schedule/plans/series/', protected(views.maintenance_plan_series_create), name='maintenance_plan_series_create'),
     path('schedule/plans/bulk-add/', protected(views.maintenance_plan_bulk_create), name='maintenance_plan_bulk_create'),
     path('schedule/plans/add/', protected(views.maintenance_plan_create), name='maintenance_plan_create'),
     path('schedule/plans/<int:pk>/edit/', protected(views.maintenance_plan_update), name='maintenance_plan_update'),
