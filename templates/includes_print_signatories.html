@@ -51,12 +51,19 @@
             <span></span>
             <input name="agreed_name" value="{{ signatories.agreed_name }}" data-signatory-input="agreed_name" list="signatory-name-options" placeholder="Ім'я ПРІЗВИЩЕ">
 
+            {% if hide_agreed2 %}
+        </div>
+        {# Місячний графік: «Погоджено (2)» не друкується, але значення зберігаються для річного. #}
+        <input type="hidden" name="agreed2_position" value="{{ signatories.agreed2_position }}">
+        <input type="hidden" name="agreed2_name" value="{{ signatories.agreed2_name }}">
+            {% else %}
             <span class="head">Погоджено (2)</span>
             <input name="agreed2_position" value="{{ signatories.agreed2_position }}" data-signatory-input="agreed2_position">
             <span></span>
             <input name="agreed2_name" value="{{ signatories.agreed2_name }}" data-signatory-input="agreed2_name" list="signatory-name-options" placeholder="Ім'я ПРІЗВИЩЕ">
         </div>
-        <div class="signatories-note" style="margin-top: 6px;">Якщо посада й ПІБ у рядку «Погоджено (2)» порожні, рядок не друкується.</div>
+        <div class="signatories-note" style="margin-top: 6px;">Якщо посада й ПІБ у рядку «Погоджено (2)» порожні, рядок не друкується. У місячному графіку цей рядок не друкується.</div>
+            {% endif %}
         <datalist id="signatory-name-options">
             {% for name in signatory_name_options %}<option value="{{ name }}">{% endfor %}
         </datalist>

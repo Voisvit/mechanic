@@ -129,7 +129,15 @@
     }
 
     .repair-col {
-        width: 52px;
+        width: 60px;
+    }
+
+    /* Колонки «Дата останнього ремонту»: менші відступи і шрифт, щоб назви не виходили за рамку. */
+    .yearly-table .repair-head,
+    .yearly-table .repair-cell {
+        padding: 3px 2px;
+        font-size: 10px;
+        overflow-wrap: anywhere;
     }
 
     /* На екрані шапка таблиці (обидва рядки) закріплена під час прокручування. */
@@ -200,9 +208,9 @@
             {% endfor %}
         </tr>
         <tr>
-            <th>Кап. ремонт</th>
-            <th>Середній ремонт</th>
-            <th>Поточний ремонт</th>
+            <th class="repair-head">Кап. ремонт</th>
+            <th class="repair-head">Середній ремонт</th>
+            <th class="repair-head">Поточний ремонт</th>
         </tr>
     </thead>
     <tbody>
@@ -211,7 +219,7 @@
             <td>{{ row.index }}</td>
             <td class="machine-col">{{ row.machine.name }}</td>
             {% for repair_date in row.last_repairs %}
-            <td>{{ repair_date|date:"m.Y" }}</td>
+            <td class="repair-cell">{{ repair_date|date:"m.Y" }}</td>
             {% endfor %}
             {% for month in row.months %}
             <td class="{{ month.status_class }}">{{ month.codes }}</td>
