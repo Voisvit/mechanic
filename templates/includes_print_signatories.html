@@ -1,0 +1,79 @@
+{# Панель підписантів: лише на екрані. Зміни одразу видно на бланку; «Зберегти як типові» — лише механік. #}
+<style>
+    .signatories-panel {
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        background: #f7f7f7;
+        padding: 10px 12px;
+        margin: 10px 0 14px;
+        font-family: Arial, sans-serif;
+        font-size: 13px;
+    }
+    .signatories-panel summary { cursor: pointer; font-weight: 700; }
+    .signatories-grid {
+        display: grid;
+        grid-template-columns: 110px repeat(3, minmax(160px, 1fr));
+        gap: 6px 10px;
+        align-items: center;
+        margin-top: 10px;
+    }
+    .signatories-grid .head { font-weight: 700; color: #555; }
+    .signatories-grid input { width: 100%; box-sizing: border-box; padding: 4px 6px; font-size: 13px; }
+    .signatories-actions { margin-top: 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .signatories-note { color: #555; }
+    .signatories-message { padding: 6px 8px; border-radius: 4px; margin-top: 8px; }
+    .signatories-message.success { background: #d1e7dd; }
+    .signatories-message.error { background: #f8d7da; }
+</style>
+<details class="signatories-panel no-print" open>
+    <summary>Підписанти</summary>
+    {% for message in messages %}
+    <div class="signatories-message {{ message.tags }}">{{ message }}</div>
+    {% endfor %}
+    <form method="post" action="{% url 'print_signatories_save' %}" id="signatories-form">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ signatories_next }}">
+        <div class="signatories-grid">
+            <span></span><span class="head">Посада</span><span class="head">Підприємство</span><span class="head">ПІБ</span>
+
+            <span class="head">Затверджую</span>
+            <input name="approver_position" value="{{ signatories.approver_position }}" data-signatory-input="approver_position">
+            <input name="approver_company" value="{{ signatories.approver_company }}" data-signatory-input="approver_company">
+            <input name="approver_name" value="{{ signatories.approver_name }}" data-signatory-input="approver_name" list="signatory-name-options" placeholder="Ім'я ПРІЗВИЩЕ">
+
+            <span class="head">Розробив</span>
+            <input name="developer_position" value="{{ signatories.developer_position }}" data-signatory-input="developer_position">
+            <span></span>
+            <input name="developer_name" value="{{ signatories.developer_name }}" data-signatory-input="developer_name" list="signatory-name-options" placeholder="Ім'я ПРІЗВИЩЕ">
+
+            <span class="head">Погоджено</span>
+            <input name="agreed_position" value="{{ signatories.agreed_position }}" data-signatory-input="agreed_position">
+            <span></span>
+            <input name="agreed_name" value="{{ signatories.agreed_name }}" data-signatory-input="agreed_name" list="signatory-name-options" placeholder="Ім'я ПРІЗВИЩЕ">
+        </div>
+        <datalist id="signatory-name-options">
+            {% for name in signatory_name_options %}<option value="{{ name }}">{% endfor %}
+        </datalist>
+        <div class="signatories-actions">
+            <button type="button" onclick="window.print()">Друк</button>
+            {% if can_edit %}
+            <button type="submit">Зберегти як типові</button>
+            <span class="signatories-note">Зміни одразу видно на бланку. Без збереження вони діють лише для цього друку.</span>
+            {% else %}
+            <span class="signatories-note">Зміни діють лише для цього друку.</span>
+            {% endif %}
+        </div>
+    </form>
+</details>
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        document.querySelectorAll("[data-signatory-input]").forEach(function (input) {
+            const targets = document.querySelectorAll('[data-signatory="' + input.dataset.signatoryInput + '"]');
+            const update = function () {
+                targets.forEach(function (target) { target.textContent = input.value; });
+            };
+            input.addEventListener("input", update);
+            update();
+        });
+    });
+</script>

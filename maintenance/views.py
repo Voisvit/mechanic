@@ -19,6 +19,7 @@ from .forms import (
     MachinePartForm,
     MachineRepairDatesFormSet,
     MaintenancePlanSeriesForm,
+    PrintSignatoriesForm,
     MachineSpecForm,
     MaintenanceLogForm,
     MaintenanceLogPartUsageFormSet,
@@ -42,6 +43,7 @@ from .models import (
     Part,
     PartAnalyticalMapping,
     Person,
+    PrintSignatories,
 )
 
 
@@ -54,6 +56,30 @@ def build_context(page_title, **kwargs):
         "system_name": SYSTEM_NAME,
         **kwargs,
     }
+
+
+def build_signatories_context(request):
+    """Підписанти для бланків графіків: збережені значення + підказки ПІБ зі списку осіб."""
+    signatories = PrintSignatories.load()
+    return {
+        "signatories_form": PrintSignatoriesForm(instance=signatories),
+        "signatories": signatories,
+        "signatory_name_options": list(
+            Person.objects.filter(is_active=True, exclude_from_stats=False).order_by("full_name").values_list("full_name", flat=True)
+        ),
+        "signatories_next": request.get_full_path(),
+    }
+
+
+@require_POST
+def print_signatories_save(request):
+    form = PrintSignatoriesForm(request.POST, instance=PrintSignatories.load())
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Підписантів збережено як типових для місячного і річного графіків.")
+    else:
+        messages.error(request, "Підписантів не збережено: перевірте поля.")
+    return redirect(get_safe_next_url(request, reverse("yearly_schedule_print")))
 
 
 def build_print_context(document_title, **kwargs):
@@ -1364,6 +1390,7 @@ def monthly_schedule_print(request):
         build_print_context(
             f"Місячний графік ТО за {context['month_name']} {year}",
             **context,
+            **build_signatories_context(request),
         ),
     )
 
@@ -1913,6 +1940,7 @@ def yearly_schedule_print(request):
         "print_yearly_schedule.html",
         build_print_context(
             f"Річний графік ППР за {year} рік",
+            **build_signatories_context(request),
             selected_year=year,
             month_choices_uk=month_choices_uk,
             yearly_rows=yearly_rows,

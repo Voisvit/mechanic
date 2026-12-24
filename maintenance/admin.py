@@ -12,6 +12,7 @@ from .models import (
     Part,
     PartAnalyticalMapping,
     Person,
+    PrintSignatories,
 )
 
 
@@ -117,3 +118,8 @@ class MaintenanceLogPartUsageAdmin(admin.ModelAdmin):
 class MachineSpecAdmin(admin.ModelAdmin):
     list_display = ("machine",)
     autocomplete_fields = ("machine",)
+
+
+@admin.register(PrintSignatories)
+class PrintSignatoriesAdmin(admin.ModelAdmin):
+    list_display = ("__str__", "approver_name", "developer_name", "agreed_name")

@@ -50,6 +50,7 @@ urlpatterns = [
     path('unplanned/', readable(views.unplanned_events), name='unplanned_events'),
     path('unplanned/print/', readable(views.unplanned_events_print), name='unplanned_events_print'),
     path('schedule/yearly/', readable(views.yearly_schedule), name='yearly_schedule'),
+    path('print/signatories/', protected(views.print_signatories_save), name='print_signatories_save'),
     path('schedule/yearly/print/', readable(views.yearly_schedule_print), name='yearly_schedule_print'),
     path('schedule/yearly/repair-dates/', protected(views.machine_repair_dates_edit), name='machine_repair_dates_edit'),
     path('schedule/plans/', readable(views.maintenance_plan_list), name='maintenance_plan_list'),

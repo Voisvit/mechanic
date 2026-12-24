@@ -305,3 +305,38 @@ class MachineSpec(models.Model):
 
     def __str__(self):
         return f"Специфікація: {self.machine}"
+
+
+PRINT_SIGNATORIES_DEFAULTS = {
+    "approver_position": "Головний інженер",
+    "approver_company": 'ТОВ "ФАЛЬКОН АГРО ГРУП"',
+    "approver_name": "",
+    "developer_position": "Механік підготовчої дільниці №2",
+    "developer_name": "Валентин ПЛОДИСТИЙ",
+    "agreed_position": "Начальник підготовчої дільниці №2",
+    "agreed_name": "Анатолій ЯЩЕНКО",
+}
+
+
+class PrintSignatories(models.Model):
+    """Підписанти друкованих місячного і річного графіків (один запис на всю систему)."""
+
+    approver_position = models.CharField("Затверджую: посада", max_length=255, blank=True)
+    approver_company = models.CharField("Затверджую: підприємство", max_length=255, blank=True)
+    approver_name = models.CharField("Затверджую: ПІБ", max_length=255, blank=True)
+    developer_position = models.CharField("Розробив: посада", max_length=255, blank=True)
+    developer_name = models.CharField("Розробив: ПІБ", max_length=255, blank=True)
+    agreed_position = models.CharField("Погоджено: посада", max_length=255, blank=True)
+    agreed_name = models.CharField("Погоджено: ПІБ", max_length=255, blank=True)
+
+    class Meta:
+        verbose_name = "Підписанти графіків"
+        verbose_name_plural = "Підписанти графіків"
+
+    def __str__(self):
+        return "Підписанти графіків"
+
+    @classmethod
+    def load(cls):
+        signatories, _ = cls.objects.get_or_create(pk=1, defaults=PRINT_SIGNATORIES_DEFAULTS)
+        return signatories

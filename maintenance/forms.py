@@ -18,6 +18,7 @@ from .models import (
     Part,
     PartAnalyticalMapping,
     Person,
+    PrintSignatories,
 )
 
 
@@ -760,3 +761,17 @@ class MaintenancePlanSeriesForm(BootstrapMixin, forms.Form):
             if months_count > PLAN_SERIES_MAX_MONTHS:
                 raise forms.ValidationError(f"Період не може перевищувати {PLAN_SERIES_MAX_MONTHS} місяці.")
         return cleaned_data
+
+
+class PrintSignatoriesForm(forms.ModelForm):
+    class Meta:
+        model = PrintSignatories
+        fields = [
+            "approver_position",
+            "approver_company",
+            "approver_name",
+            "developer_position",
+            "developer_name",
+            "agreed_position",
+            "agreed_name",
+        ]
