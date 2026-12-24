@@ -315,6 +315,8 @@ PRINT_SIGNATORIES_DEFAULTS = {
     "developer_name": "Валентин ПЛОДИСТИЙ",
     "agreed_position": "Начальник підготовчої дільниці №2",
     "agreed_name": "Анатолій ЯЩЕНКО",
+    "agreed2_position": "Головний енергетик",
+    "agreed2_name": "",
 }
 
 
@@ -328,6 +330,12 @@ class PrintSignatories(models.Model):
     developer_name = models.CharField("Розробив: ПІБ", max_length=255, blank=True)
     agreed_position = models.CharField("Погоджено: посада", max_length=255, blank=True)
     agreed_name = models.CharField("Погоджено: ПІБ", max_length=255, blank=True)
+    agreed2_position = models.CharField("Погоджено (2): посада", max_length=255, blank=True)
+    agreed2_name = models.CharField("Погоджено (2): ПІБ", max_length=255, blank=True)
+
+    @property
+    def has_agreed2(self):
+        return bool(self.agreed2_position.strip() or self.agreed2_name.strip())
 
     class Meta:
         verbose_name = "Підписанти графіків"

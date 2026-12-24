@@ -774,4 +774,6 @@ class PrintSignatoriesForm(forms.ModelForm):
             "developer_name",
             "agreed_position",
             "agreed_name",
+            "agreed2_position",
+            "agreed2_name",
         ]

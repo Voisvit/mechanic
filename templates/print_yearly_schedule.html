@@ -239,6 +239,11 @@
             <td class="role-col" data-signatory="agreed_position">{{ signatories.agreed_position }}</td>
             <td class="name-col" data-signatory="agreed_name">{{ signatories.agreed_name }}</td>
         </tr>
+        <tr data-signatory-row="agreed2" {% if not signatories.has_agreed2 %}hidden{% endif %}>
+            <td class="label-col">Погоджено:</td>
+            <td class="role-col" data-signatory="agreed2_position">{{ signatories.agreed2_position }}</td>
+            <td class="name-col" data-signatory="agreed2_name">{{ signatories.agreed2_name }}</td>
+        </tr>
     </tbody>
 </table>
 {% endblock %}
